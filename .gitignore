@@ -6,6 +6,7 @@
 **/embeddings/**
 **/embeddings_*/**
 demo/cache/
+demo/results
 
 # audio stimuli and large source files: distributed as GitHub release assets (python download_data.py)
 sound_data/**

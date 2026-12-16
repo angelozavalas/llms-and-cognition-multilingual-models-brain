@@ -267,6 +267,60 @@ def preproc_align(lang, embeddings):
     words_id = np.array([np.where(t > time)[0][-1] for t in df["end"]], dtype=float)
     return embed_words(embeddings, words_id)
 
+# ---------------------------------------------------------------------------------------------------------
+# Text-free baselines and detrended fMRI signals
+# ---------------------------------------------------------------------------------------------------------
+# The two baselines are fit with exactly the same code as the language models (within_encoding,
+# across_encoding, significance): same 6-s-shifted fMRI series, same 10 sequential folds, same z-scoring and
+# ridge regression with nested alpha. Only the predictor changes: one column per volume instead of an embedding.
+#   - "time": the position of the volume in the passage (0, 1, ..., 129). It can only predict a slow trend.
+#   - "speed": the number of words assigned to each volume, with the same rule that preproc_align uses for the
+#     embeddings (a word belongs to the volume in which it ends). Volumes without words get 0, not a mean value.
+BASELINES = ("time", "speed")
+
+
+def words_per_volume(lang):
+    """Number of words assigned to each of the 130 volumes, with the alignment rule of preproc_align."""
+    df = load_transcription(lang).reset_index(drop=True)
+    time = np.arange(0, 260, 2)
+    words_id = np.array([np.where(t > time)[0][-1] for t in df["end"]])
+    return np.bincount(words_id, minlength=time.shape[0]).astype(float)
+
+
+def baseline_X(kind, langs):
+    """Predictor matrices (130 x 1) of a text-free baseline, one per language: {lang: X}."""
+    if kind == "time":
+        return {l: np.arange(130, dtype=float)[:, None] for l in langs}
+    if kind == "speed":
+        return {l: words_per_volume(l)[:, None] for l in langs}
+    raise ValueError(f"unknown baseline {kind!r}; choose one of {BASELINES}")
+
+
+def detrend_fmri(d):
+    """Copy of the fMRI dictionary in which every time series (each participant, each fROI and the network
+    average 'all') has its least-squares straight line over the 130 volumes removed (scipy.signal.detrend).
+    The line is estimated once on the whole series, before cross-validation. Circular shifts for the
+    significance tests are applied afterwards, to the detrended series."""
+    from scipy.signal import detrend
+    return {lang: {p: {k: detrend(np.asarray(ts, dtype=float)) for k, ts in frois.items()}
+                   for p, frois in parts.items()}
+            for lang, parts in d.items()}
+
+
+RESULTS_DIR = os.path.join(REPO_ROOT, "demo", "results")
+
+
+def save_results(df, name):
+    """Write a per-language result table"""
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    path = os.path.join(RESULTS_DIR, f"{name}.csv")
+    df.to_csv(path, index=False)
+    return path
+
+
+def load_results(name):
+    path = os.path.join(RESULTS_DIR, f"{name}.csv")
+    return pd.read_csv(path) if os.path.isfile(path) else None
 
 # ---------------------------------------------------------------------------------------------------------
 # Encoding models (fit_encoding.py)
